@@ -54,8 +54,30 @@ QList<DayStats> XlsxManager::loadRecentDays(int days)
             if (!dateCell)
                 break;
 
-            QString dateStr = dateCell->value().toString();
-            QDate d = QDate::fromString(dateStr, "yyyy-MM-dd");
+            QDate d;
+            QDateTime dt;
+
+            QVariant cellVal = dateCell->value();
+            if (cellVal.typeId() == QMetaType::QDateTime) {
+                dt = cellVal.toDateTime();
+                d = dt.date();
+            } else if (cellVal.typeId() == QMetaType::QDate) {
+                d = cellVal.toDate();
+                dt = QDateTime(d, QTime(0, 0, 0));
+            } else {
+                QString dateStr = cellVal.toString();
+                if (dateStr.contains(" ")) {
+                    dt = QDateTime::fromString(dateStr, "yyyy-MM-dd HH:mm:ss");
+                    if (dt.isValid())
+                        d = dt.date();
+                }
+                if (!d.isValid()) {
+                    d = QDate::fromString(dateStr, "yyyy-MM-dd");
+                    if (d.isValid())
+                        dt = QDateTime(d, QTime(0, 0, 0));
+                }
+            }
+
             if (!d.isValid()) {
                 row++;
                 continue;
@@ -67,15 +89,20 @@ QList<DayStats> XlsxManager::loadRecentDays(int days)
             }
 
             DayStats stats;
-            stats.date = d;
+            stats.dateTime = dt;
 
             auto readInt = [&](int col) -> int {
                 auto c = doc.cellAt(row, col);
-                return c ? c->value().toInt() : 0;
+                if (!c) return 0;
+                QVariant v = c->value();
+                if (v.typeId() == QMetaType::Double)
+                    return static_cast<int>(v.toDouble());
+                return v.toInt();
             };
             auto readDouble = [&](int col) -> double {
                 auto c = doc.cellAt(row, col);
-                return c ? c->value().toDouble() : 0.0;
+                if (!c) return 0.0;
+                return c->value().toDouble();
             };
             auto readString = [&](int col) -> QString {
                 auto c = doc.cellAt(row, col);
@@ -108,7 +135,7 @@ QList<DayStats> XlsxManager::loadRecentDays(int days)
     }
 
     std::sort(result.begin(), result.end(), [](const DayStats &a, const DayStats &b) {
-        return a.date < b.date;
+        return a.date() < b.date();
     });
 
     return result;
@@ -118,7 +145,7 @@ bool XlsxManager::saveDay(const DayStats &stats)
 {
     Document doc(m_filePath);
 
-    QString sheet = DayStats::sheetName(stats.date);
+    QString sheet = DayStats::sheetName(stats.date());
 
     bool sheetExists = doc.sheetNames().contains(sheet);
     if (!sheetExists) {
@@ -138,8 +165,21 @@ bool XlsxManager::saveDay(const DayStats &stats)
         auto dateCell = doc.cellAt(row, 1);
         if (!dateCell)
             break;
-        QString dateStr = dateCell->value().toString();
-        if (dateStr == stats.date.toString("yyyy-MM-dd")) {
+        QDate existingDate;
+        QVariant cellVal = dateCell->value();
+        if (cellVal.typeId() == QMetaType::QDateTime) {
+            existingDate = cellVal.toDateTime().date();
+        } else if (cellVal.typeId() == QMetaType::QDate) {
+            existingDate = cellVal.toDate();
+        } else {
+            QString dateStr = cellVal.toString();
+            if (dateStr.contains(" ")) {
+                existingDate = QDateTime::fromString(dateStr, "yyyy-MM-dd HH:mm:ss").date();
+            } else {
+                existingDate = QDate::fromString(dateStr, "yyyy-MM-dd");
+            }
+        }
+        if (existingDate == stats.date()) {
             targetRow = row;
             break;
         }
@@ -149,7 +189,7 @@ bool XlsxManager::saveDay(const DayStats &stats)
     if (targetRow < 0)
         targetRow = row;
 
-    doc.write(targetRow, 1, stats.date.toString("yyyy-MM-dd"));
+    doc.write(targetRow, 1, stats.dateTime.toString("yyyy-MM-dd HH:mm:ss"));
     doc.write(targetRow, 2, stats.keyTotal);
     doc.write(targetRow, 3, stats.keys);
 

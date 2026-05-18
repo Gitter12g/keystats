@@ -96,8 +96,10 @@ private:
     static QString keyName(int vkCode);
 
     DayStats buildDayStats() const;
+    void loadData();
     void checkMidnight();
     void applyStartupSetting();
+    static int findVkCodeByName(const QString &name);
 
 #ifdef Q_OS_WIN
     static LRESULT CALLBACK keyboardProc(int nCode, WPARAM wParam, LPARAM lParam);

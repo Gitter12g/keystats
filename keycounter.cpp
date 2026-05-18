@@ -29,6 +29,8 @@ KeyCounter::KeyCounter(QObject *parent)
     connect(m_midnightTimer, &QTimer::timeout, this, &KeyCounter::checkMidnight);
     m_midnightTimer->start(10000);
 
+    loadData();
+
 #ifdef Q_OS_WIN
     QSettings settings("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", QSettings::NativeFormat);
     QString appName = QCoreApplication::applicationName();
@@ -293,7 +295,7 @@ void KeyCounter::onMouseDown(int button)
 DayStats KeyCounter::buildDayStats() const
 {
     DayStats stats;
-    stats.date = m_currentDate;
+    stats.dateTime = QDateTime::currentDateTime();
     stats.keyTotal = m_totalKeys;
     stats.keys = m_keyCounts.size();
 
@@ -325,6 +327,37 @@ DayStats KeyCounter::buildDayStats() const
     return stats;
 }
 
+void KeyCounter::loadData()
+{
+    QList<DayStats> loaded = m_xlsx->loadRecentDays(1);
+    QDate today = QDate::currentDate();
+
+    for (const auto &s : loaded) {
+        if (s.date() == today) {
+            m_totalKeys = s.keyTotal;
+            m_leftCount = s.lCnt;
+            m_rightCount = s.rCnt;
+            m_middleCount = s.mCnt;
+
+            for (const auto &tk : s.topKeys) {
+                int vk = findVkCodeByName(tk.name);
+                if (vk > 0)
+                    m_keyCounts[vk] = tk.count;
+            }
+            break;
+        }
+    }
+
+    refreshData();
+
+    emit keyboardTotalChanged();
+    emit mouseLeftChanged();
+    emit mouseRightChanged();
+    emit mouseMiddleChanged();
+    emit mouseTotalChanged();
+    emit mouseFreqChanged();
+}
+
 void KeyCounter::checkMidnight()
 {
     QDate today = QDate::currentDate();
@@ -332,7 +365,7 @@ void KeyCounter::checkMidnight()
         return;
 
     DayStats stats = buildDayStats();
-    stats.date = m_currentDate;
+    stats.dateTime.setDate(m_currentDate);
     m_xlsx->saveDay(stats);
 
     m_keyCounts.clear();
@@ -353,6 +386,107 @@ void KeyCounter::checkMidnight()
     emit mouseTotalChanged();
     emit elapsedChanged();
     emit mouseFreqChanged();
+}
+
+int KeyCounter::findVkCodeByName(const QString &name)
+{
+    if (name.length() == 1) {
+        QChar c = name[0];
+        if (c.isLetter())
+            return c.toUpper().unicode();
+        if (c.isDigit())
+            return c.unicode();
+    }
+
+    static const QHash<QString, int> reverseNames = {
+        {"Space", VK_SPACE},
+        {"Enter", VK_RETURN},
+        {"Tab", VK_TAB},
+        {"Esc", VK_ESCAPE},
+        {"Backspace", VK_BACK},
+        {"Delete", VK_DELETE},
+        {"Insert", VK_INSERT},
+        {"Home", VK_HOME},
+        {"End", VK_END},
+        {"PageUp", VK_PRIOR},
+        {"PageDown", VK_NEXT},
+        {"\u2190", VK_LEFT},
+        {"\u2192", VK_RIGHT},
+        {"\u2191", VK_UP},
+        {"\u2193", VK_DOWN},
+        {"Shift", VK_SHIFT},
+        {"LShift", VK_LSHIFT},
+        {"RShift", VK_RSHIFT},
+        {"Ctrl", VK_CONTROL},
+        {"LCtrl", VK_LCONTROL},
+        {"RCtrl", VK_RCONTROL},
+        {"Alt", VK_MENU},
+        {"LAlt", VK_LMENU},
+        {"RAlt", VK_RMENU},
+        {"CapsLock", VK_CAPITAL},
+        {"NumLock", VK_NUMLOCK},
+        {"ScrollLock", VK_SCROLL},
+        {"LWin", VK_LWIN},
+        {"RWin", VK_RWIN},
+        {"PrtSc", VK_SNAPSHOT},
+        {"Pause", VK_PAUSE},
+        {"Num.", VK_DECIMAL},
+        {"Num*", VK_MULTIPLY},
+        {"Num+", VK_ADD},
+        {"Num-", VK_SUBTRACT},
+        {"Num/", VK_DIVIDE},
+        {"Num,", VK_SEPARATOR},
+        {",", VK_OEM_COMMA},
+        {".", VK_OEM_PERIOD},
+        {"-", VK_OEM_MINUS},
+        {"=", VK_OEM_PLUS},
+        {";", VK_OEM_1},
+        {"/", VK_OEM_2},
+        {"`", VK_OEM_3},
+        {"[", VK_OEM_4},
+        {"\\", VK_OEM_5},
+        {"]", VK_OEM_6},
+        {"'", VK_OEM_7},
+        {"Menu", VK_APPS},
+        {"Back", VK_BROWSER_BACK},
+        {"Forward", VK_BROWSER_FORWARD},
+        {"Refresh", VK_BROWSER_REFRESH},
+        {"Search", VK_BROWSER_SEARCH},
+        {"HomePg", VK_BROWSER_HOME},
+        {"Mute", VK_VOLUME_MUTE},
+        {"Vol-", VK_VOLUME_DOWN},
+        {"Vol+", VK_VOLUME_UP},
+        {"Next", VK_MEDIA_NEXT_TRACK},
+        {"Prev", VK_MEDIA_PREV_TRACK},
+        {"Stop", VK_MEDIA_STOP},
+        {"Play", VK_MEDIA_PLAY_PAUSE},
+    };
+
+    auto it = reverseNames.constFind(name);
+    if (it != reverseNames.constEnd())
+        return it.value();
+
+    if (name.startsWith("Num") && name.length() == 4) {
+        int n = name[3].digitValue();
+        if (n >= 0 && n <= 9)
+            return VK_NUMPAD0 + n;
+    }
+
+    if (name.startsWith("F") && name.length() >= 2 && name.length() <= 3) {
+        bool ok;
+        int n = name.mid(1).toInt(&ok);
+        if (ok && n >= 1 && n <= 24)
+            return VK_F1 + n - 1;
+    }
+
+    if (name.startsWith("0x") && name.length() == 4) {
+        bool ok;
+        int vk = name.mid(2).toInt(&ok, 16);
+        if (ok)
+            return vk;
+    }
+
+    return 0;
 }
 
 #ifdef Q_OS_WIN
