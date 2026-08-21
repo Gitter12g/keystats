@@ -1,2 +1,4 @@
 build/
 keystat.xlsx
+pykeystats/__pycache__/
+pykeystats/build/
