@@ -50,17 +50,20 @@ class KeyCounter(QObject):
         self._auto_startup = False
         self._current_date = date.today()
         self._paused_ms = 0
+        self._key_name_cache: dict[int, str] = {}
 
         # Timers
         self._elapsed = QElapsedTimer()
         self._elapsed.start()
 
-        self._refresh_timer = QTimer(self)
-        self._refresh_timer.timeout.connect(self._refresh_data)
-
         self._midnight_timer = QTimer(self)
         self._midnight_timer.timeout.connect(self._check_midnight)
         self._midnight_timer.start(10000)
+
+        # Debounce timer for refresh (200ms delay)
+        self._debounce_timer = QTimer(self)
+        self._debounce_timer.setSingleShot(True)
+        self._debounce_timer.timeout.connect(self._refresh_data)
 
         # Windows hooks
         self._hooks = WindowsHooks()
@@ -155,7 +158,6 @@ class KeyCounter(QObject):
         self._recording = True
         self._elapsed.restart()
         self._hooks.install(self._on_key_event, self._on_mouse_event)
-        self._refresh_timer.start(500)
         self.recording_changed.emit()
 
     @pyqtSlot()
@@ -165,7 +167,7 @@ class KeyCounter(QObject):
         self._recording = False
         self._paused_ms = self._elapsed.elapsed()
         self._hooks.uninstall()
-        self._refresh_timer.stop()
+        self._debounce_timer.stop()
         self._refresh_data()
         self.recording_changed.emit()
 
@@ -252,6 +254,8 @@ class KeyCounter(QObject):
             self._middle_count += 1
             self.mouse_middle_changed.emit()
             self.mouse_total_changed.emit()
+        # Trigger debounced refresh for mouse events
+        self._schedule_refresh()
 
     def _on_key_down(self, vk_code: int):
         if vk_code in self._pressed_keys:
@@ -260,11 +264,17 @@ class KeyCounter(QObject):
         self._key_counts[vk_code] = self._key_counts.get(vk_code, 0) + 1
         self._total_keys += 1
         self.keyboard_total_changed.emit()
+        # Trigger debounced refresh for key events
+        self._schedule_refresh()
 
     def _on_key_up(self, vk_code: int):
         self._pressed_keys.discard(vk_code)
 
     # --- Internal methods ---
+
+    def _schedule_refresh(self):
+        """Schedule a debounced refresh to avoid excessive updates."""
+        self._debounce_timer.start(200)  # 200ms debounce delay
 
     def _refresh_data(self):
         self.elapsed_changed.emit()
@@ -275,8 +285,12 @@ class KeyCounter(QObject):
 
         self._key_data.clear()
         for vk_code, count in entries:
+            # Use cached key name
+            if vk_code not in self._key_name_cache:
+                self._key_name_cache[vk_code] = key_name(vk_code)
+            
             self._key_data.append({
-                "name": key_name(vk_code),
+                "name": self._key_name_cache[vk_code],
                 "count": count,
                 "frequency": 100.0 * count / self._total_keys if self._total_keys > 0 else 0.0,
             })
@@ -291,8 +305,12 @@ class KeyCounter(QObject):
         # Top 10 keys
         entries = sorted(self._key_counts.items(), key=lambda x: x[1], reverse=True)
         for vk_code, count in entries[:10]:
+            # Use cached key name
+            if vk_code not in self._key_name_cache:
+                self._key_name_cache[vk_code] = key_name(vk_code)
+            
             entry = TopKeyEntry()
-            entry.name = key_name(vk_code)
+            entry.name = self._key_name_cache[vk_code]
             entry.count = count
             entry.freq = round(100.0 * count / self._total_keys, 1) if self._total_keys > 0 else 0.0
             stats.topKeys.append(entry)

@@ -448,14 +448,14 @@ class MainWindow(QMainWindow):
     def _connect_signals(self):
         c = self._counter
         c.recording_changed.connect(self._on_recording_changed)
-        c.elapsed_changed.connect(self._on_elapsed_changed)
-        c.keyboard_total_changed.connect(self._on_keyboard_total_changed)
-        c.key_data_changed.connect(self._on_key_data_changed)
-        c.mouse_left_changed.connect(self._on_mouse_changed)
-        c.mouse_right_changed.connect(self._on_mouse_changed)
-        c.mouse_middle_changed.connect(self._on_mouse_changed)
-        c.mouse_total_changed.connect(self._on_mouse_changed)
-        c.mouse_freq_changed.connect(self._on_mouse_changed)
+        c.elapsed_changed.connect(self._on_elapsed_changed, Qt.ConnectionType.QueuedConnection)
+        c.keyboard_total_changed.connect(self._on_keyboard_total_changed, Qt.ConnectionType.QueuedConnection)
+        c.key_data_changed.connect(self._on_key_data_changed, Qt.ConnectionType.QueuedConnection)
+        c.mouse_left_changed.connect(self._on_mouse_changed, Qt.ConnectionType.QueuedConnection)
+        c.mouse_right_changed.connect(self._on_mouse_changed, Qt.ConnectionType.QueuedConnection)
+        c.mouse_middle_changed.connect(self._on_mouse_changed, Qt.ConnectionType.QueuedConnection)
+        c.mouse_total_changed.connect(self._on_mouse_changed, Qt.ConnectionType.QueuedConnection)
+        c.mouse_freq_changed.connect(self._on_mouse_changed, Qt.ConnectionType.QueuedConnection)
         c.save_success.connect(lambda: self._show_save_popup("保存成功"))
         c.save_failed.connect(lambda reason: self._show_save_popup(f"保存失败: {reason}"))
 

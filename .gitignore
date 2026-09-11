@@ -2,3 +2,6 @@ build/
 keystat.xlsx
 pykeystats/__pycache__/
 pykeystats/build/
+pykeystats/dist/KeyStats/
+
+KeyStats.spec
